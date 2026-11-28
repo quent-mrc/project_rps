@@ -1,0 +1,178 @@
+QMainWindow {
+    background-color: #0b1120;
+}
+
+QWidget {
+    color: #f1f5f9;
+    font-family: "Segoe UI", "Inter", Arial, sans-serif;
+    font-size: 14px;
+}
+
+/* --- Barre latérale --- */
+#Sidebar {
+    background-color: #111827;
+    border-right: 1px solid #1e293b;
+}
+
+#AppTitle {
+    font-size: 22px;
+    font-weight: 800;
+    color: #38bdf8;
+    padding: 8px 0 4px 0;
+}
+
+#AppSubtitle {
+    font-size: 12px;
+    color: #64748b;
+    padding-bottom: 16px;
+}
+
+QPushButton[class="ModeBtn"] {
+    background-color: transparent;
+    color: #cbd5e1;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 13px 16px;
+    text-align: left;
+    font-weight: 600;
+    font-size: 14px;
+}
+
+QPushButton[class="ModeBtn"]:hover {
+    background-color: #1e293b;
+    color: #ffffff;
+}
+
+QPushButton[class="ModeBtn"]:checked {
+    background-color: #0284c7;
+    color: #ffffff;
+    border: 1px solid #38bdf8;
+}
+
+#LatencyLabel {
+    color: #64748b;
+    font-size: 12px;
+    font-family: "Consolas", monospace;
+    padding-top: 8px;
+}
+
+/* --- Flux vidéo --- */
+#VideoLabel {
+    background-color: #020617;
+    border: 2px solid #1e293b;
+    border-radius: 16px;
+    color: #64748b;
+    font-size: 16px;
+}
+
+/* --- Cartes du panneau droit --- */
+#Card {
+    background-color: #111827;
+    border: 1px solid #1e293b;
+    border-radius: 16px;
+    padding: 18px;
+}
+
+#CardTitle {
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+#PlayerLabel {
+    font-size: 20px;
+    font-weight: 700;
+    color: #f8fafc;
+    padding: 4px 0 8px 0;
+}
+
+#BigMove {
+    font-size: 38px;
+    font-weight: 800;
+    color: #34d399;
+    background-color: #0b1120;
+    border: 1px solid #1e293b;
+    border-radius: 12px;
+    padding: 18px 12px;
+}
+
+#StatusLabel {
+    font-size: 14px;
+    color: #94a3b8;
+    padding: 6px 0;
+}
+
+#ScoreLabel {
+    font-size: 16px;
+    font-weight: 700;
+    color: #38bdf8;
+    background-color: #0b1120;
+    border-radius: 8px;
+    padding: 10px;
+}
+
+/* --- Bouton d'action --- */
+#ActionBtn {
+    background-color: #10b981;
+    color: #022c22;
+    border: none;
+    border-radius: 10px;
+    padding: 14px 20px;
+    font-weight: 800;
+    font-size: 15px;
+    margin-top: 6px;
+}
+
+#ActionBtn:hover {
+    background-color: #34d399;
+}
+
+#ActionBtn:disabled {
+    background-color: #1e293b;
+    color: #64748b;
+}
+
+/* --- Barres de probabilités --- */
+#ProbLabel {
+    font-size: 13px;
+    font-weight: 600;
+    color: #cbd5e1;
+    margin-top: 6px;
+}
+
+QProgressBar {
+    background-color: #0b1120;
+    border: 1px solid #1e293b;
+    border-radius: 7px;
+    text-align: center;
+    height: 22px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+QProgressBar::chunk {
+    background-color: #0284c7;
+    border-radius: 6px;
+}
+
+QCheckBox {
+    spacing: 8px;
+    color: #cbd5e1;
+    font-weight: 500;
+}
+
+QCheckBox::indicator {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1px solid #334155;
+    background-color: #0b1120;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #0284c7;
+    border-color: #38bdf8;
+}
