@@ -1,7 +1,8 @@
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "mobilenetv2_rps_mp.pth"
+RPS_DIR = BASE_DIR / "core" / "rps"
+MODEL_PATH = RPS_DIR / "rps_mobilenetv2.pth"
 STYLE_PATH = BASE_DIR / "ui" / "styles" / "theme.qss"
 
 CLASS_NAMES = ["paper", "rock", "scissors"]
@@ -13,10 +14,6 @@ COUNTER_MOVES = {
     "none": "---",
     "Incertain": "---",
 }
-
-PADDING = 1.3
-CONFIDENCE_THRESHOLD = 0.65
-SMOOTHING_WINDOW = 5
 
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4),

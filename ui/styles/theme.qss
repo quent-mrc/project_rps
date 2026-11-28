@@ -1,5 +1,5 @@
 QMainWindow {
-    background-color: #0b1120;
+    background-color: #070b14;
 }
 
 QWidget {
@@ -10,28 +10,38 @@ QWidget {
 
 /* --- Barre latérale --- */
 #Sidebar {
-    background-color: #111827;
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0f172a, stop:1 #090e1a);
     border-right: 1px solid #1e293b;
 }
 
 #AppTitle {
-    font-size: 22px;
-    font-weight: 800;
+    font-size: 24px;
+    font-weight: 900;
     color: #38bdf8;
-    padding: 8px 0 4px 0;
+    letter-spacing: 1px;
+    padding: 4px 0 0 0;
 }
 
 #AppSubtitle {
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 700;
     color: #64748b;
-    padding-bottom: 16px;
+    letter-spacing: 2px;
+    padding-bottom: 18px;
+}
+
+#SidebarDivider {
+    background-color: #1e293b;
+    max-height: 1px;
+    margin: 6px 0 12px 0;
 }
 
 QPushButton[class="ModeBtn"] {
     background-color: transparent;
-    color: #cbd5e1;
+    color: #94a3b8;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-left: 3px solid transparent;
+    border-radius: 12px;
     padding: 13px 16px;
     text-align: left;
     font-weight: 600;
@@ -39,46 +49,62 @@ QPushButton[class="ModeBtn"] {
 }
 
 QPushButton[class="ModeBtn"]:hover {
-    background-color: #1e293b;
-    color: #ffffff;
+    background-color: #162033;
+    color: #f8fafc;
 }
 
 QPushButton[class="ModeBtn"]:checked {
-    background-color: #0284c7;
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0c4a6e, stop:1 #0284c7);
     color: #ffffff;
     border: 1px solid #38bdf8;
+    border-left: 4px solid #7dd3fc;
 }
 
 #LatencyLabel {
     color: #64748b;
     font-size: 12px;
     font-family: "Consolas", monospace;
-    padding-top: 8px;
+    padding-top: 6px;
+}
+
+#SoundFooterBtn {
+    background-color: #111827;
+    color: #cbd5e1;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-weight: 600;
+    text-align: left;
+}
+
+#SoundFooterBtn:hover {
+    background-color: #1e293b;
+    color: #ffffff;
 }
 
 /* --- Flux vidéo --- */
 #VideoLabel {
     background-color: #020617;
     border: 2px solid #1e293b;
-    border-radius: 16px;
+    border-radius: 18px;
     color: #64748b;
     font-size: 16px;
 }
 
-/* --- Cartes du panneau droit --- */
+/* --- Cartes --- */
 #Card {
-    background-color: #111827;
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #111a2e, stop:1 #0d1424);
     border: 1px solid #1e293b;
-    border-radius: 16px;
+    border-radius: 18px;
     padding: 18px;
 }
 
 #CardTitle {
-    font-size: 12px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 800;
     color: #64748b;
+    letter-spacing: 1.5px;
     text-transform: uppercase;
-    letter-spacing: 1px;
 }
 
 #PlayerLabel {
@@ -89,12 +115,12 @@ QPushButton[class="ModeBtn"]:checked {
 }
 
 #BigMove {
-    font-size: 38px;
-    font-weight: 800;
+    font-size: 36px;
+    font-weight: 900;
     color: #34d399;
-    background-color: #0b1120;
+    background-color: #070b14;
     border: 1px solid #1e293b;
-    border-radius: 12px;
+    border-radius: 14px;
     padding: 18px 12px;
 }
 
@@ -104,37 +130,127 @@ QPushButton[class="ModeBtn"]:checked {
     padding: 6px 0;
 }
 
-#ScoreLabel {
-    font-size: 16px;
-    font-weight: 700;
-    color: #38bdf8;
-    background-color: #0b1120;
-    border-radius: 8px;
-    padding: 10px;
-}
-
-/* --- Bouton d'action --- */
+/* --- Bouton principal d'action --- */
 #ActionBtn {
-    background-color: #10b981;
-    color: #022c22;
-    border: none;
-    border-radius: 10px;
-    padding: 14px 20px;
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #059669, stop:1 #10b981);
+    color: #ffffff;
+    border: 1px solid #34d399;
+    border-radius: 12px;
+    padding: 14px 22px;
     font-weight: 800;
     font-size: 15px;
-    margin-top: 6px;
 }
 
 #ActionBtn:hover {
-    background-color: #34d399;
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #10b981, stop:1 #34d399);
 }
 
 #ActionBtn:disabled {
     background-color: #1e293b;
+    border-color: #334155;
     color: #64748b;
 }
 
-/* --- Barres de probabilités --- */
+#ResetBtn {
+    background-color: #111827;
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-weight: 700;
+    font-size: 14px;
+}
+
+#ResetBtn:hover {
+    background-color: #1e293b;
+    color: #ffffff;
+    border-color: #475569;
+}
+
+/* --- Arène Shi-Fu-Mi --- */
+#ArenaTopBar {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0f172a, stop:0.5 #131f38, stop:1 #0f172a);
+    border: 1px solid #1e293b;
+    border-radius: 18px;
+    padding: 14px 24px;
+}
+
+#ArenaScorePlayer {
+    font-size: 24px;
+    font-weight: 900;
+    color: #38bdf8;
+}
+
+#ArenaScoreBot {
+    font-size: 24px;
+    font-weight: 900;
+    color: #f43f5e;
+}
+
+#VsBadge {
+    font-size: 14px;
+    font-weight: 900;
+    color: #f8fafc;
+    background-color: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 6px 14px;
+}
+
+#ArenaResultBanner {
+    font-size: 19px;
+    font-weight: 800;
+    color: #f8fafc;
+    padding: 4px 8px;
+}
+
+#CamHeader {
+    font-size: 12px;
+    font-weight: 700;
+    color: #94a3b8;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    padding-bottom: 2px;
+}
+
+/* --- Atelier Bot (Personnalisation) --- */
+QLineEdit#BotNameInput {
+    background-color: #070b14;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLineEdit#BotNameInput:focus {
+    border: 1px solid #38bdf8;
+}
+
+QPushButton[class="OptionChip"] {
+    background-color: #0b1222;
+    color: #cbd5e1;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+QPushButton[class="OptionChip"]:hover {
+    background-color: #162238;
+    border-color: #334155;
+    color: #ffffff;
+}
+
+QPushButton[class="OptionChip"]:checked {
+    background-color: #0c4a6e;
+    color: #ffffff;
+    border: 1px solid #38bdf8;
+}
+
+/* --- Barres de probabilités & Checkboxes --- */
 #ProbLabel {
     font-size: 13px;
     font-weight: 600;
@@ -143,9 +259,9 @@ QPushButton[class="ModeBtn"]:checked {
 }
 
 QProgressBar {
-    background-color: #0b1120;
+    background-color: #070b14;
     border: 1px solid #1e293b;
-    border-radius: 7px;
+    border-radius: 8px;
     text-align: center;
     height: 22px;
     font-size: 12px;
@@ -154,14 +270,14 @@ QProgressBar {
 }
 
 QProgressBar::chunk {
-    background-color: #0284c7;
-    border-radius: 6px;
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:1 #38bdf8);
+    border-radius: 7px;
 }
 
 QCheckBox {
     spacing: 8px;
     color: #cbd5e1;
-    font-weight: 500;
+    font-weight: 600;
 }
 
 QCheckBox::indicator {
@@ -169,7 +285,7 @@ QCheckBox::indicator {
     height: 18px;
     border-radius: 5px;
     border: 1px solid #334155;
-    background-color: #0b1120;
+    background-color: #070b14;
 }
 
 QCheckBox::indicator:checked {
