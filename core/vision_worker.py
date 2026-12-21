@@ -1,6 +1,6 @@
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 from PySide6.QtCore import QThread, Signal
@@ -8,7 +8,6 @@ from PySide6.QtGui import QImage
 
 import config
 
-# Rend hand_crop.py, gesture_geo.py et rps_engine.py importables directement
 if str(config.RPS_DIR) not in sys.path:
     sys.path.insert(0, str(config.RPS_DIR))
 
@@ -24,16 +23,18 @@ class FrameResult:
     inf_ms: float
     total_ms: float
     cut: bool = False
+    hands: list[dict] = field(default_factory=list)
 
 
 class VisionWorker(QThread):
-    frame_ready = Signal(object)  # Émet un FrameResult
+    frame_ready = Signal(object)
     error_occurred = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._running = False
         self.show_debug_overlay = False
+        self.multi_hand_mode = False
 
     def stop(self):
         self._running = False
@@ -61,7 +62,7 @@ class VisionWorker(QThread):
             return
 
         try:
-            engine = RPSEngine(str(config.MODEL_PATH), mode="fusion")
+            engine = RPSEngine(str(config.MODEL_PATH), mode="fusion", max_hands=2)
         except Exception as exc:
             self.error_occurred.emit(f"Erreur au chargement du moteur IA : {exc}")
             return
@@ -81,33 +82,66 @@ class VisionWorker(QThread):
                     continue
 
                 frame = cv2.flip(frame, 1)
-                res = engine.process(frame)  # Frame PROPRE (sans dessin)
-
                 display = frame.copy()
-                if self.show_debug_overlay and res["box"] is not None:
-                    x1, y1, x2, y2 = res["box"]
-                    color = (0, 255, 0) if res["label"] != "Incertain" else (0, 165, 255)
-                    cv2.rectangle(display, (x1, y1), (x2, y2), color, 2)
-                    if res["landmarks_px"] is not None:
-                        self._draw_skeleton(display, res["landmarks_px"])
 
-                total_ms = (time.perf_counter() - t0) * 1000
+                if self.multi_hand_mode:
+                    res = engine.process_two_hands(frame)
+                    hands = res["hands"]
+                    if self.show_debug_overlay:
+                        for h_res in hands:
+                            x1, y1, x2, y2 = h_res["box"]
+                            color = (0, 255, 0) if h_res["label"] != "Incertain" else (0, 165, 255)
+                            cv2.rectangle(display, (x1, y1), (x2, y2), color, 2)
+                            if h_res["landmarks_px"] is not None:
+                                self._draw_skeleton(display, h_res["landmarks_px"])
 
-                rgb_disp = cv2.cvtColor(display, cv2.COLOR_BGR2RGB)
-                h, w, ch = rgb_disp.shape
-                qimg = QImage(rgb_disp.data, w, h, ch * w, QImage.Format_RGB888).copy()
+                    total_ms = (time.perf_counter() - t0) * 1000
+                    rgb_disp = cv2.cvtColor(display, cv2.COLOR_BGR2RGB)
+                    h, w, ch = rgb_disp.shape
+                    qimg = QImage(rgb_disp.data, w, h, ch * w, QImage.Format_RGB888).copy()
 
-                self.frame_ready.emit(
-                    FrameResult(
-                        qimage=qimg,
-                        label=res["label"],
-                        confidence=res["confidence"],
-                        probs=res["probs"],
-                        inf_ms=res["det_ms"] + res["inf_ms"],
-                        total_ms=total_ms,
-                        cut=res["cut"],
+                    primary_label = hands[0]["label"] if len(hands) == 1 else "none"
+                    primary_conf = hands[0]["confidence"] if len(hands) == 1 else 0.0
+                    any_cut = any(h_res["cut"] for h_res in hands)
+
+                    self.frame_ready.emit(
+                        FrameResult(
+                            qimage=qimg,
+                            label=primary_label,
+                            confidence=primary_conf,
+                            probs={c: 0.0 for c in config.CLASS_NAMES},
+                            inf_ms=res["det_ms"] + res["inf_ms"],
+                            total_ms=total_ms,
+                            cut=any_cut,
+                            hands=hands,
+                        )
                     )
-                )
+                else:
+                    res = engine.process(frame)
+                    if self.show_debug_overlay and res["box"] is not None:
+                        x1, y1, x2, y2 = res["box"]
+                        color = (0, 255, 0) if res["label"] != "Incertain" else (0, 165, 255)
+                        cv2.rectangle(display, (x1, y1), (x2, y2), color, 2)
+                        if res["landmarks_px"] is not None:
+                            self._draw_skeleton(display, res["landmarks_px"])
+
+                    total_ms = (time.perf_counter() - t0) * 1000
+                    rgb_disp = cv2.cvtColor(display, cv2.COLOR_BGR2RGB)
+                    h, w, ch = rgb_disp.shape
+                    qimg = QImage(rgb_disp.data, w, h, ch * w, QImage.Format_RGB888).copy()
+
+                    self.frame_ready.emit(
+                        FrameResult(
+                            qimage=qimg,
+                            label=res["label"],
+                            confidence=res["confidence"],
+                            probs=res["probs"],
+                            inf_ms=res["det_ms"] + res["inf_ms"],
+                            total_ms=total_ms,
+                            cut=res["cut"],
+                            hands=[],
+                        )
+                    )
         finally:
             cap.release()
             engine.close()

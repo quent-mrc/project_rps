@@ -1,6 +1,6 @@
 import random
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 import config
+from core.markov_bot import MarkovBot
 from core.sound_manager import SoundManager
 from core.vision_worker import FrameResult, VisionWorker
 from ui.bot_cam_widget import (
@@ -30,17 +31,18 @@ from ui.bot_cam_widget import (
     BotCamWidget,
     BotConfig,
 )
+from ui.icons import svg_icon
 
 MOVE_DISPLAY = {
-    "rock": "✊ PIERRE",
-    "paper": "✋ FEUILLE",
-    "scissors": "✌️ CISEAUX",
-    "ROCK": "✊ PIERRE",
-    "PAPER": "✋ FEUILLE",
-    "SCISSORS": "✌️ CISEAUX",
-    "none": "En attente...",
-    "Incertain": "🤔 ...",
-    "---": "---",
+    "rock": "PIERRE",
+    "paper": "FEUILLE",
+    "scissors": "CISEAUX",
+    "ROCK": "PIERRE",
+    "PAPER": "FEUILLE",
+    "SCISSORS": "CISEAUX",
+    "none": "EN ATTENTE",
+    "Incertain": "INCERTAIN",
+    "---": "—",
 }
 
 SHIFUMI_STEPS = [
@@ -49,21 +51,41 @@ SHIFUMI_STEPS = [
     (3, "MI !", "Mi !", "shoot"),
 ]
 
+MINUS_ONE_STEPS = [
+    (1, "MINUS...", "Minus", "tick"),
+    (2, "ONE !", "One !", "shoot"),
+]
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SHIFU-AI • Arena")
+        self.setWindowTitle("SHIFU-AI // Arena")
         self.setMinimumSize(1080, 680)
 
         self.current_mode = "duel"
         self.last_label = "none"
+        self.last_hands: list[dict] = []
         self.shifumi_index = 0
         self.round_active = False
+        self._round_id = 0
         self.player_score = 0
         self.ai_score = 0
 
         self.bot_config = BotConfig()
+        self.markov_bot = MarkovBot()
+        self.ai_strategy = "impossible"  # impossible | psychologue | random
+        self._locked_bot_move: str | None = None
+        self._locked_prediction: str | None = None
+        self._locked_conf: float = 0.0
+        self._locked_reason: str = ""
+
+        # État spécifique au mode Minus One (2 mains)
+        self._minus_phase = 1
+        self._minus_player_moves: list[str] = []
+        self._minus_bot_moves: list[str] = []
+        self._minus_locked_bot_idx: int = 0
+
         self.sound = SoundManager(self)
 
         self.countdown_timer = QTimer(self)
@@ -86,8 +108,8 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
 
     def _on_space_pressed(self):
-        if self.current_mode == "duel" and not self.round_active:
-            self._start_shifumi_round()
+        if self.current_mode in ("duel", "minus_one") and not self.round_active:
+            self._start_arena_round()
 
     def _build_ui(self):
         central = QWidget()
@@ -99,15 +121,15 @@ class MainWindow(QMainWindow):
         # --- Barre latérale ---
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(264)
+        sidebar.setFixedWidth(252)
         sb_layout = QVBoxLayout(sidebar)
-        sb_layout.setContentsMargins(20, 26, 20, 22)
-        sb_layout.setSpacing(10)
+        sb_layout.setContentsMargins(18, 24, 18, 20)
+        sb_layout.setSpacing(6)
 
         title = QLabel("SHIFU-AI")
-        title.setObjectName("AppTitle")
-        subtitle = QLabel("NEURAL ARENA")
-        subtitle.setObjectName("AppSubtitle")
+        title.setObjectName("BrandMark")
+        subtitle = QLabel("VISION SYSTEM // V2")
+        subtitle.setObjectName("BrandSub")
         sb_layout.addWidget(title)
         sb_layout.addWidget(subtitle)
 
@@ -115,94 +137,112 @@ class MainWindow(QMainWindow):
         divider.setObjectName("SidebarDivider")
         sb_layout.addWidget(divider)
 
+        sec_play = QLabel("MODES DE JEU")
+        sec_play.setObjectName("SidebarSection")
+        sb_layout.addWidget(sec_play)
+
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
 
-        modes = [
-            ("duel", "⚔️  Arène Shi-Fu-Mi"),
-            ("atelier", "🎨  Atelier Bot"),
-            ("impossible", "⚡  Mode Live (Continu)"),
-            ("labo", "🔬  Mode Labo / Debug"),
+        play_modes = [
+            ("duel", "Arène Shi-Fu-Mi", "arena"),
+            ("minus_one", "Minus One (2 mains)", "minus_one"),
+            ("atelier", "Atelier Unité", "atelier"),
         ]
-        for key, text in modes:
-            btn = QPushButton(text)
-            btn.setCheckable(True)
-            btn.setProperty("class", "ModeBtn")
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda checked, m=key: self._switch_mode(m))
-            if key == self.current_mode:
-                btn.setChecked(True)
-            self.mode_group.addButton(btn)
-            sb_layout.addWidget(btn)
+        for key, text, icon_name in play_modes:
+            sb_layout.addWidget(self._create_nav_button(key, text, icon_name))
+
+        sec_sys = QLabel("DIAGNOSTIC")
+        sec_sys.setObjectName("SidebarSection")
+        sb_layout.addWidget(sec_sys)
+
+        sys_modes = [
+            ("impossible", "Flux Continu", "live"),
+            ("labo", "Labo & Métriques", "labo"),
+        ]
+        for key, text, icon_name in sys_modes:
+            sb_layout.addWidget(self._create_nav_button(key, text, icon_name))
 
         sb_layout.addStretch()
 
-        # Contrôles Debug (masqués hors Mode Labo)
-        self.chk_overlay = QCheckBox("Afficher squelette & box")
+        self.chk_overlay = QCheckBox("Overlay squelette & box")
         self.chk_overlay.setChecked(True)
         self.chk_overlay.setVisible(False)
         self.chk_overlay.setCursor(Qt.PointingHandCursor)
         self.chk_overlay.toggled.connect(self._toggle_overlay)
         sb_layout.addWidget(self.chk_overlay)
 
-        self.lbl_latency = QLabel("Inf: -- ms | Total: -- ms")
+        self.lbl_latency = QLabel("INF -- ms | TOT -- ms")
         self.lbl_latency.setObjectName("LatencyLabel")
         self.lbl_latency.setVisible(False)
         sb_layout.addWidget(self.lbl_latency)
 
-        # Contrôle Son global
-        self.btn_sound_global = QPushButton("🔊  Sons & Voix : ON")
+        self.btn_sound_global = QPushButton("  Audio & Voix : ON")
         self.btn_sound_global.setObjectName("SoundFooterBtn")
+        self.btn_sound_global.setIcon(svg_icon("volume_on", "#FF4D00", "#FF4D00", 16))
+        self.btn_sound_global.setIconSize(QSize(16, 16))
         self.btn_sound_global.setCursor(Qt.PointingHandCursor)
         self.btn_sound_global.clicked.connect(self._toggle_sound)
         sb_layout.addWidget(self.btn_sound_global)
 
         root_layout.addWidget(sidebar)
 
-        # --- Pages principales ---
-        # 0 = Classique (Live/Labo), 1 = Arène Shi-Fu-Mi, 2 = Atelier Bot
+        # 0 = Classique (Live/Labo), 1 = Arène (Shi-Fu-Mi + Minus One), 2 = Atelier
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_classic_page())
         self.pages.addWidget(self._build_shifumi_page())
         self.pages.addWidget(self._build_atelier_page())
         root_layout.addWidget(self.pages, stretch=1)
 
+    def _create_nav_button(self, key: str, text: str, icon_name: str) -> QPushButton:
+        btn = QPushButton(f"  {text}")
+        btn.setCheckable(True)
+        btn.setProperty("class", "ModeBtn")
+        btn.setIcon(svg_icon(icon_name, "#71717A", "#FF4D00", 17))
+        btn.setIconSize(QSize(17, 17))
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.clicked.connect(lambda checked, m=key: self._switch_mode(m))
+        if key == self.current_mode:
+            btn.setChecked(True)
+        self.mode_group.addButton(btn)
+        return btn
+
     def _build_classic_page(self) -> QWidget:
         page = QWidget()
         content_layout = QHBoxLayout(page)
         content_layout.setContentsMargins(24, 24, 24, 24)
-        content_layout.setSpacing(24)
+        content_layout.setSpacing(20)
 
-        self.video_label = QLabel("Initialisation de la webcam...")
+        self.video_label = QLabel("Initialisation de la caméra...")
         self.video_label.setObjectName("VideoLabel")
         self.video_label.setAlignment(Qt.AlignCenter)
         self.video_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         content_layout.addWidget(self.video_label, stretch=1)
 
         right_container = QWidget()
-        right_container.setFixedWidth(360)
+        right_container.setFixedWidth(340)
         right_panel = QVBoxLayout(right_container)
         right_panel.setContentsMargins(0, 0, 0, 0)
-        right_panel.setSpacing(20)
+        right_panel.setSpacing(16)
 
         card_game = QFrame()
         card_game.setObjectName("Card")
         cg_layout = QVBoxLayout(card_game)
-        cg_layout.setSpacing(12)
+        cg_layout.setSpacing(10)
 
-        lbl_player_title = QLabel("TON COUP")
+        lbl_player_title = QLabel("GESTE DÉTECTÉ")
         lbl_player_title.setObjectName("CardTitle")
-        self.lbl_player = QLabel("En attente...")
+        self.lbl_player = QLabel("EN ATTENTE")
         self.lbl_player.setObjectName("PlayerLabel")
 
-        lbl_ai_title = QLabel("COUP DE L'IA")
+        lbl_ai_title = QLabel("RÉPONSE OPTIMALE")
         lbl_ai_title.setObjectName("CardTitle")
-        self.lbl_ai_move = QLabel("---")
+        self.lbl_ai_move = QLabel("—")
         self.lbl_ai_move.setObjectName("BigMove")
         self.lbl_ai_move.setAlignment(Qt.AlignCenter)
-        self.lbl_ai_move.setFixedHeight(100)
+        self.lbl_ai_move.setFixedHeight(94)
 
-        self.lbl_status = QLabel("L'IA lit ta main en continu et contre instantanément.")
+        self.lbl_status = QLabel("Lecture continue et contre-mesure en temps réel.")
         self.lbl_status.setObjectName("StatusLabel")
         self.lbl_status.setWordWrap(True)
 
@@ -219,13 +259,13 @@ class MainWindow(QMainWindow):
         cp_layout = QVBoxLayout(self.card_probs)
         cp_layout.setSpacing(6)
 
-        lbl_probs_title = QLabel("CONFIANCE PAR CLASSE")
+        lbl_probs_title = QLabel("PROBABILITÉS FUSIONNÉES")
         lbl_probs_title.setObjectName("CardTitle")
         cp_layout.addWidget(lbl_probs_title)
 
         self.prob_bars: dict[str, QProgressBar] = {}
         for cls_name in config.CLASS_NAMES:
-            lbl = QLabel(cls_name.capitalize())
+            lbl = QLabel(MOVE_DISPLAY.get(cls_name, cls_name.upper()))
             lbl.setObjectName("ProbLabel")
             cp_layout.addWidget(lbl)
 
@@ -245,15 +285,15 @@ class MainWindow(QMainWindow):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(18)
+        layout.setSpacing(16)
 
-        # Barre supérieure : Scores & Bandeau résultat
+        # Barre supérieure : Scores & Statut
         top_bar = QFrame()
         top_bar.setObjectName("ArenaTopBar")
         tb_layout = QHBoxLayout(top_bar)
-        tb_layout.setSpacing(18)
+        tb_layout.setSpacing(16)
 
-        self.lbl_arena_player_score = QLabel("TOI  0")
+        self.lbl_arena_player_score = QLabel("JOUEUR  0")
         self.lbl_arena_player_score.setObjectName("ArenaScorePlayer")
 
         vs_badge = QLabel("VS")
@@ -263,7 +303,7 @@ class MainWindow(QMainWindow):
         self.lbl_arena_bot_score = QLabel(f"0  {self.bot_config.name}")
         self.lbl_arena_bot_score.setObjectName("ArenaScoreBot")
 
-        self.lbl_arena_banner = QLabel("Essaie de battre le Bot au Shi-Fu-Mi !")
+        self.lbl_arena_banner = QLabel("Prêt pour le duel.")
         self.lbl_arena_banner.setObjectName("ArenaResultBanner")
         self.lbl_arena_banner.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
@@ -276,13 +316,13 @@ class MainWindow(QMainWindow):
 
         # Split-Screen : Caméra Joueur | Caméra Bot
         cams_layout = QHBoxLayout()
-        cams_layout.setSpacing(20)
+        cams_layout.setSpacing(18)
 
         player_col = QVBoxLayout()
         player_col.setSpacing(8)
-        self.lbl_player_cam_header = QLabel("TA CAMÉRA  •  En attente...")
+        self.lbl_player_cam_header = QLabel("CAM 01 // JOUEUR  —  EN ATTENTE")
         self.lbl_player_cam_header.setObjectName("CamHeader")
-        self.arena_video_label = QLabel("Initialisation de la webcam...")
+        self.arena_video_label = QLabel("Initialisation de la caméra...")
         self.arena_video_label.setObjectName("VideoLabel")
         self.arena_video_label.setAlignment(Qt.AlignCenter)
         self.arena_video_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
@@ -291,7 +331,7 @@ class MainWindow(QMainWindow):
 
         bot_col = QVBoxLayout()
         bot_col.setSpacing(8)
-        self.lbl_bot_cam_header = QLabel(f"CAMÉRA DU BOT  •  {self.bot_config.name}")
+        self.lbl_bot_cam_header = QLabel(f"CAM 02 // {self.bot_config.name}")
         self.lbl_bot_cam_header.setObjectName("CamHeader")
         self.bot_cam = BotCamWidget(self.bot_config)
         bot_col.addWidget(self.lbl_bot_cam_header)
@@ -301,62 +341,85 @@ class MainWindow(QMainWindow):
         cams_layout.addLayout(bot_col, stretch=1)
         layout.addLayout(cams_layout, stretch=1)
 
-        # Barre inférieure : Boutons d'action
+        # Bandeau télémétrie (Psychologue / Minus One)
+        self.lbl_psych_info = QLabel("")
+        self.lbl_psych_info.setObjectName("PsychInfoBar")
+        self.lbl_psych_info.setVisible(False)
+        layout.addWidget(self.lbl_psych_info)
+
+        # Barre inférieure : Action + Sélecteur de stratégie
         bottom_bar = QHBoxLayout()
-        bottom_bar.setSpacing(14)
+        bottom_bar.setSpacing(10)
 
-        self.btn_shifumi = QPushButton("✊  Lancer Shi-Fu-Mi !  (Espace)")
+        self.btn_shifumi = QPushButton("  LANCER LE ROUND  (ESPACE)")
         self.btn_shifumi.setObjectName("ActionBtn")
+        self.btn_shifumi.setIcon(svg_icon("play", "#FAFAFA", "#FAFAFA", 16))
+        self.btn_shifumi.setIconSize(QSize(16, 16))
         self.btn_shifumi.setCursor(Qt.PointingHandCursor)
-        self.btn_shifumi.setFixedHeight(54)
-        self.btn_shifumi.clicked.connect(self._start_shifumi_round)
-
-        self.chk_impossible = QCheckBox("IA Impossible")
-        self.chk_impossible.setChecked(True)
-        self.chk_impossible.setCursor(Qt.PointingHandCursor)
-        self.chk_impossible.toggled.connect(lambda: self.sound.play("toggle"))
-
-        self.btn_reset_score = QPushButton("↺  Reset score")
-        self.btn_reset_score.setObjectName("ResetBtn")
-        self.btn_reset_score.setCursor(Qt.PointingHandCursor)
-        self.btn_reset_score.setFixedHeight(54)
-        self.btn_reset_score.clicked.connect(self._reset_score)
-
+        self.btn_shifumi.setFixedHeight(48)
+        self.btn_shifumi.clicked.connect(self._start_arena_round)
         bottom_bar.addWidget(self.btn_shifumi, stretch=3)
-        bottom_bar.addWidget(self.chk_impossible)
-        bottom_bar.addWidget(self.btn_reset_score)
-        layout.addLayout(bottom_bar)
 
+        self.strategy_group = QButtonGroup(self)
+        self.strategy_group.setExclusive(True)
+        strategies = [
+            ("impossible", "Impossible", "impossible"),
+            ("psychologue", "Psychologue", "psychologue"),
+            ("random", "Aléatoire", "random"),
+        ]
+        for key, label, icon_name in strategies:
+            btn = QPushButton(f"  {label}")
+            btn.setCheckable(True)
+            btn.setProperty("class", "OptionChip")
+            btn.setIcon(svg_icon(icon_name, "#71717A", "#FF4D00", 15))
+            btn.setIconSize(QSize(15, 15))
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(48)
+            btn.setChecked(key == self.ai_strategy)
+            btn.clicked.connect(lambda checked, s=key: self._set_ai_strategy(s))
+            self.strategy_group.addButton(btn)
+            bottom_bar.addWidget(btn)
+
+        self.btn_reset_score = QPushButton("  Reset")
+        self.btn_reset_score.setObjectName("ResetBtn")
+        self.btn_reset_score.setIcon(svg_icon("reset", "#A1A1AA", "#FAFAFA", 15))
+        self.btn_reset_score.setIconSize(QSize(15, 15))
+        self.btn_reset_score.setCursor(Qt.PointingHandCursor)
+        self.btn_reset_score.setFixedHeight(48)
+        self.btn_reset_score.clicked.connect(self._reset_score)
+        bottom_bar.addWidget(self.btn_reset_score)
+
+        layout.addLayout(bottom_bar)
         return page
 
     def _build_atelier_page(self) -> QWidget:
         page = QWidget()
         layout = QHBoxLayout(page)
         layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(24)
+        layout.setSpacing(20)
 
-        # --- Colonne gauche : Aperçu en direct + Test d'émotions ---
         preview_col = QVBoxLayout()
-        preview_col.setSpacing(14)
+        preview_col.setSpacing(12)
 
-        preview_header = QLabel("APERÇU EN DIRECT")
+        preview_header = QLabel("APERÇU MATÉRIEL // TEMPS RÉEL")
         preview_header.setObjectName("CamHeader")
         self.preview_bot_cam = BotCamWidget(self.bot_config)
         preview_col.addWidget(preview_header)
         preview_col.addWidget(self.preview_bot_cam, stretch=1)
 
-        # Boutons pour tester les expressions du bot
         test_bar = QHBoxLayout()
-        test_bar.setSpacing(10)
+        test_bar.setSpacing(8)
         emotions = [
-            ("😐 Neutre", lambda: self.preview_bot_cam.set_idle()),
-            ("😈 Victoire", lambda: self.preview_bot_cam.set_result("win", "rock", "Victoire !")),
-            ("😵 Défaite", lambda: self.preview_bot_cam.set_result("lose", "scissors", "Oh non...")),
-            ("🤝 Égalité", lambda: self.preview_bot_cam.set_result("draw", "paper", "Égalité !")),
+            ("Veille", "idle", lambda: self.preview_bot_cam.set_idle()),
+            ("Victoire", "win", lambda: self.preview_bot_cam.set_result("win", "rock", "VICTOIRE")),
+            ("Défaite", "lose", lambda: self.preview_bot_cam.set_result("lose", "scissors", "DÉFAITE")),
+            ("Égalité", "draw", lambda: self.preview_bot_cam.set_result("draw", "paper", "ÉGALITÉ")),
         ]
-        for text, action in emotions:
-            btn = QPushButton(text)
+        for text, icon_name, action in emotions:
+            btn = QPushButton(f"  {text}")
             btn.setObjectName("ResetBtn")
+            btn.setIcon(svg_icon(icon_name, "#A1A1AA", "#FAFAFA", 14))
+            btn.setIconSize(QSize(14, 14))
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda checked, fn=action: self._preview_emotion(fn))
             test_bar.addWidget(btn)
@@ -364,35 +427,32 @@ class MainWindow(QMainWindow):
 
         layout.addLayout(preview_col, stretch=1)
 
-        # --- Colonne droite : Panneau de personnalisation ---
         controls_container = QWidget()
-        controls_container.setFixedWidth(420)
+        controls_container.setFixedWidth(400)
         controls_layout = QVBoxLayout(controls_container)
         controls_layout.setContentsMargins(0, 0, 0, 0)
-        controls_layout.setSpacing(16)
+        controls_layout.setSpacing(14)
 
-        # Carte Nom du Bot
         card_name = QFrame()
         card_name.setObjectName("Card")
         cn_layout = QVBoxLayout(card_name)
         cn_layout.setSpacing(8)
-        lbl_name = QLabel("NOM DU BOT")
+        lbl_name = QLabel("IDENTIFIANT UNITÉ")
         lbl_name.setObjectName("CardTitle")
         self.input_bot_name = QLineEdit(self.bot_config.name)
         self.input_bot_name.setObjectName("BotNameInput")
         self.input_bot_name.setMaxLength(12)
-        self.input_bot_name.setPlaceholderText("Ex: APEX-01")
+        self.input_bot_name.setPlaceholderText("EX: UNIT-01")
         self.input_bot_name.textChanged.connect(self._on_bot_name_changed)
         cn_layout.addWidget(lbl_name)
         cn_layout.addWidget(self.input_bot_name)
         controls_layout.addWidget(card_name)
 
-        # Carte Couleur Néon
         card_theme = QFrame()
         card_theme.setObjectName("Card")
         ct_layout = QVBoxLayout(card_theme)
         ct_layout.setSpacing(10)
-        lbl_theme = QLabel("COULEUR NÉON")
+        lbl_theme = QLabel("FINITION & ACCENT")
         lbl_theme.setObjectName("CardTitle")
         ct_layout.addWidget(lbl_theme)
 
@@ -412,12 +472,11 @@ class MainWindow(QMainWindow):
         ct_layout.addLayout(theme_grid)
         controls_layout.addWidget(card_theme)
 
-        # Carte Accessoire
         card_acc = QFrame()
         card_acc.setObjectName("Card")
         ca_layout = QVBoxLayout(card_acc)
         ca_layout.setSpacing(10)
-        lbl_acc = QLabel("ACCESSOIRE")
+        lbl_acc = QLabel("MODULE SUPÉRIEUR")
         lbl_acc.setObjectName("CardTitle")
         ca_layout.addWidget(lbl_acc)
 
@@ -437,12 +496,11 @@ class MainWindow(QMainWindow):
         ca_layout.addLayout(acc_grid)
         controls_layout.addWidget(card_acc)
 
-        # Carte Style des yeux
         card_eyes = QFrame()
         card_eyes.setObjectName("Card")
         ce_layout = QVBoxLayout(card_eyes)
         ce_layout.setSpacing(10)
-        lbl_eyes = QLabel("STYLE DES YEUX")
+        lbl_eyes = QLabel("AFFICHAGE OLED")
         lbl_eyes.setObjectName("CardTitle")
         ce_layout.addWidget(lbl_eyes)
 
@@ -472,7 +530,7 @@ class MainWindow(QMainWindow):
         fn()
 
     def _on_bot_name_changed(self, text: str):
-        self.bot_config.name = text.strip() or "APEX-01"
+        self.bot_config.name = text.strip() or "UNIT-01"
         self._sync_bot_config(play_sfx=False)
 
     def _set_bot_theme(self, theme_key: str):
@@ -493,13 +551,14 @@ class MainWindow(QMainWindow):
         self.bot_cam.apply_config(self.bot_config)
         self.preview_bot_cam.apply_config(self.bot_config)
         bot_name = self.bot_config.name.upper()
-        self.lbl_bot_cam_header.setText(f"CAMÉRA DU BOT  •  {bot_name}")
+        self.lbl_bot_cam_header.setText(f"CAM 02 // {bot_name}")
         self._update_score_labels()
 
     # --- Vision & Contrôles ---
     def _start_vision(self):
         self.worker = VisionWorker(self)
         self.worker.show_debug_overlay = False
+        self.worker.multi_hand_mode = False
         self.worker.frame_ready.connect(self._on_frame_ready)
         self.worker.error_occurred.connect(self._on_error)
         self.worker.start()
@@ -513,21 +572,50 @@ class MainWindow(QMainWindow):
         self.sound.enabled = not self.sound.enabled
         if self.sound.enabled:
             self.sound.play("toggle")
-            self.btn_sound_global.setText("🔊  Sons & Voix : ON")
+            self.btn_sound_global.setText("  Audio & Voix : ON")
+            self.btn_sound_global.setIcon(svg_icon("volume_on", "#FF4D00", "#FF4D00", 16))
         else:
-            self.btn_sound_global.setText("🔇  Sons & Voix : OFF")
+            self.btn_sound_global.setText("  Audio & Voix : OFF")
+            self.btn_sound_global.setIcon(svg_icon("volume_off", "#71717A", "#71717A", 16))
+
+    def _refresh_info_bar(self):
+        if self.current_mode == "minus_one":
+            self.lbl_psych_info.setVisible(True)
+            if self.ai_strategy == "impossible":
+                self.lbl_psych_info.setText(
+                    "MINUS ONE [IMPOSSIBLE] // Montrez 2 mains sur MI, puis retirez-en une sur MINUS ONE."
+                )
+            else:
+                self.lbl_psych_info.setText(
+                    "MINUS ONE [FAIR] // Montrez 2 mains sur MI, observez l'unité, puis retirez 1 main."
+                )
+        elif self.current_mode == "duel" and self.ai_strategy == "psychologue":
+            self.lbl_psych_info.setVisible(True)
+            self.lbl_psych_info.setText(
+                f"MARKOV // Mémoire active : {self.markov_bot.rounds_seen} coup(s) analysé(s)"
+            )
+        else:
+            self.lbl_psych_info.setVisible(False)
+
+    def _set_ai_strategy(self, strategy: str):
+        self.sound.play("toggle")
+        self.ai_strategy = strategy
+        self._refresh_info_bar()
 
     def _switch_mode(self, mode: str, play_sfx: bool = True):
         if play_sfx:
             self.sound.play("switch")
 
+        self._round_id += 1
         self.current_mode = mode
         self.countdown_timer.stop()
         self.round_active = False
         self.btn_shifumi.setEnabled(True)
 
         is_labo = mode == "labo"
-        if mode == "duel":
+        is_minus = mode == "minus_one"
+
+        if mode in ("duel", "minus_one"):
             self.pages.setCurrentIndex(1)
         elif mode == "atelier":
             self.pages.setCurrentIndex(2)
@@ -539,40 +627,66 @@ class MainWindow(QMainWindow):
         self.chk_overlay.setVisible(is_labo)
 
         self.worker.show_debug_overlay = is_labo and self.chk_overlay.isChecked()
+        self.worker.multi_hand_mode = is_minus
 
         if mode == "impossible":
-            self.lbl_status.setText("L'IA lit ta main en continu et contre instantanément.")
+            self.lbl_status.setText("Lecture continue et contre-mesure en temps réel.")
         elif mode == "duel":
             self.bot_cam.set_idle()
-            self.lbl_arena_banner.setText("Essaie de battre le Bot au Shi-Fu-Mi !")
+            self.btn_shifumi.setText("  LANCER SHI-FU-MI  (ESPACE)")
+            self.lbl_arena_banner.setText("Prêt pour le duel.")
+        elif is_minus:
+            self.bot_cam.set_idle()
+            self.btn_shifumi.setText("  LANCER MINUS ONE  (ESPACE)")
+            self.lbl_arena_banner.setText("Présentez 2 mains sur MI, puis retirez-en une.")
         elif mode == "labo":
-            self.lbl_status.setText("Mode diagnostic : squelette, probabilités et latence.")
+            self.lbl_status.setText("Diagnostic : squelette MediaPipe, probabilités fusionnées et latence.")
+
+        self._refresh_info_bar()
 
     def _reset_score(self):
         self.sound.play("reset")
         self.player_score = 0
         self.ai_score = 0
+        self.markov_bot.reset()
         self._update_score_labels()
         self.bot_cam.set_idle()
-        self.lbl_arena_banner.setText("Score remis à zéro !")
+        self.lbl_arena_banner.setText("Scores et mémoire réinitialisés.")
+        self._refresh_info_bar()
 
     def _update_score_labels(self):
         bot_name = self.bot_config.name.upper()
-        self.lbl_arena_player_score.setText(f"TOI  {self.player_score}")
+        self.lbl_arena_player_score.setText(f"JOUEUR  {self.player_score}")
         self.lbl_arena_bot_score.setText(f"{self.ai_score}  {bot_name}")
 
-    # --- Boucle de jeu Shi-Fu-Mi ---
-    def _start_shifumi_round(self):
+    # --- Boucle de jeu ---
+    def _start_arena_round(self):
         self.sound.play("click")
+        self._round_id += 1
         self.round_active = True
         self.btn_shifumi.setEnabled(False)
         self.shifumi_index = 0
+        self._minus_phase = 1
 
-        self._play_shifumi_step(0)
+        if self.current_mode == "duel" and self.ai_strategy == "psychologue":
+            (
+                self._locked_bot_move,
+                self._locked_prediction,
+                self._locked_conf,
+                self._locked_reason,
+            ) = self.markov_bot.predict_and_choose()
+            self.lbl_psych_info.setText(
+                f"VERROUILLÉ // Coup choisi AVANT MI (mémoire : {self.markov_bot.rounds_seen} coups)"
+            )
+        elif self.current_mode == "minus_one" and self.ai_strategy != "impossible":
+            self._minus_bot_moves = random.sample(config.CLASS_NAMES, 2)
+            self.lbl_psych_info.setText("VERROUILLÉ // Les 2 coups de l'unité sont fixés avant MI.")
+
+        self._play_step(SHIFUMI_STEPS, 0)
         self.countdown_timer.start(750)
 
-    def _play_shifumi_step(self, index: int):
-        step_num, display_txt, spoken_txt, sfx_name = SHIFUMI_STEPS[index]
+    def _play_step(self, steps, index: int):
+        step_num, display_txt, spoken_txt, sfx_name = steps[index]
         self.bot_cam.set_countdown(step_num, display_txt)
         self.lbl_arena_banner.setText(display_txt)
         self.sound.play(sfx_name)
@@ -580,51 +694,200 @@ class MainWindow(QMainWindow):
 
     def _on_countdown_tick(self):
         self.shifumi_index += 1
-        if self.shifumi_index < len(SHIFUMI_STEPS):
-            self._play_shifumi_step(self.shifumi_index)
-            if self.shifumi_index == len(SHIFUMI_STEPS) - 1:
-                self.countdown_timer.stop()
-                QTimer.singleShot(350, self._finish_shifumi_round)
-        else:
-            self.countdown_timer.stop()
-            self._finish_shifumi_round()
+        rid = self._round_id
 
-    def _finish_shifumi_round(self):
-        if self.current_mode != "duel":
+        if self.current_mode == "duel":
+            if self.shifumi_index < len(SHIFUMI_STEPS):
+                self._play_step(SHIFUMI_STEPS, self.shifumi_index)
+                if self.shifumi_index == len(SHIFUMI_STEPS) - 1:
+                    self.countdown_timer.stop()
+                    QTimer.singleShot(350, lambda: self._finish_duel_round(rid))
+            return
+
+        if self._minus_phase == 1:
+            if self.shifumi_index < len(SHIFUMI_STEPS):
+                self._play_step(SHIFUMI_STEPS, self.shifumi_index)
+                if self.shifumi_index == len(SHIFUMI_STEPS) - 1:
+                    self.countdown_timer.stop()
+                    QTimer.singleShot(420, lambda: self._resolve_minus_phase1(rid))
+        else:
+            if self.shifumi_index < len(MINUS_ONE_STEPS):
+                self._play_step(MINUS_ONE_STEPS, self.shifumi_index)
+                if self.shifumi_index == len(MINUS_ONE_STEPS) - 1:
+                    self.countdown_timer.stop()
+                    QTimer.singleShot(500, lambda: self._resolve_minus_phase2(rid))
+
+    def _finish_duel_round(self, rid: int):
+        if rid != self._round_id or self.current_mode != "duel":
             return
         self.round_active = False
         self.btn_shifumi.setEnabled(True)
-        self._resolve_shifumi_round()
 
-    def _resolve_shifumi_round(self):
         player_move = self.last_label
-
         if player_move not in config.CLASS_NAMES:
-            banner = "⚠️ Main non reconnue au moment du MI !"
+            banner = "ERREUR // Main non détectée sur MI."
             self.lbl_arena_banner.setText(banner)
             self.bot_cam.set_result("error", "", banner)
             self.sound.play("error")
             return
 
-        if self.chk_impossible.isChecked():
+        if self.ai_strategy == "impossible":
             ai_move = config.COUNTER_MOVES[player_move].lower()
+        elif self.ai_strategy == "psychologue":
+            ai_move = self._locked_bot_move or random.choice(config.CLASS_NAMES)
+            self.markov_bot.record_round(player_move, ai_move)
+            pred_txt = MOVE_DISPLAY.get(self._locked_prediction, "?")
+            hit = "PRÉDICTION EXACTE" if self._locked_prediction == player_move else "AJUSTEMENT MODÈLE"
+            self.lbl_psych_info.setText(
+                f"MARKOV // Prédit : {pred_txt} ({self._locked_conf * 100:.0f}% • {self._locked_reason}) — {hit}"
+            )
         else:
             ai_move = random.choice(config.CLASS_NAMES)
 
         bot_name = self.bot_config.name.upper()
         if player_move == ai_move:
-            banner = "🤝 ÉGALITÉ !"
+            banner = "ÉGALITÉ"
             self.bot_cam.set_result("draw", ai_move, banner)
             self.sound.play("draw")
         elif config.COUNTER_MOVES[player_move].lower() == ai_move:
             self.ai_score += 1
-            banner = f"😈 {bot_name} T'A CONTRÉ !" if self.chk_impossible.isChecked() else f"🤖 {bot_name} GAGNE !"
+            if self.ai_strategy == "impossible":
+                banner = f"{bot_name} // CONTRE INSTANTANÉ"
+            elif self.ai_strategy == "psychologue":
+                banner = f"{bot_name} // PRÉDICTION VALIDÉE"
+            else:
+                banner = f"{bot_name} REMPORTE LE ROUND"
             self.bot_cam.set_result("win", ai_move, banner)
             self.sound.play("bot_win")
         else:
             self.player_score += 1
-            banner = "🎉 TU GAGNES CE ROUND !"
+            banner = "JOUEUR REMPORTE LE ROUND"
             self.bot_cam.set_result("lose", ai_move, banner)
+            self.sound.play("player_win")
+
+        self.lbl_arena_banner.setText(banner)
+        self._update_score_labels()
+
+    # --- Minus One ---
+    def _resolve_minus_phase1(self, rid: int):
+        if rid != self._round_id or self.current_mode != "minus_one":
+            return
+
+        valid_moves = [h["label"] for h in self.last_hands if h["label"] in config.CLASS_NAMES]
+        if len(valid_moves) < 2:
+            self.round_active = False
+            self.btn_shifumi.setEnabled(True)
+            banner = "ERREUR // 2 mains requises sur MI."
+            self.lbl_arena_banner.setText(banner)
+            self.bot_cam.set_result("error", "", banner)
+            self.sound.play("error")
+            return
+
+        self._minus_player_moves = valid_moves[:2]
+
+        if self.ai_strategy == "impossible":
+            m0 = config.COUNTER_MOVES[self._minus_player_moves[0]].lower()
+            m1 = config.COUNTER_MOVES[self._minus_player_moves[1]].lower()
+            if m0 == m1:
+                others = [c for c in config.CLASS_NAMES if c != m0]
+                m1 = random.choice(others)
+            self._minus_bot_moves = [m0, m1]
+            random.shuffle(self._minus_bot_moves)
+        else:
+            self._minus_locked_bot_idx = self._pick_fair_minus_choice(
+                self._minus_bot_moves, self._minus_player_moves
+            )
+
+        p_txt = " + ".join(MOVE_DISPLAY[m] for m in self._minus_player_moves)
+        self.lbl_arena_banner.setText("PHASE 2 // Retirez 1 main sur MINUS ONE.")
+        self.lbl_psych_info.setText(f"MAINS DÉTECTÉES : {p_txt}  //  Préparez votre choix...")
+        self.bot_cam.set_two_moves(self._minus_bot_moves, "CHOIX EN COURS")
+        self.sound.play("customize")
+
+        QTimer.singleShot(1400, lambda: self._start_minus_phase2(rid))
+
+    @staticmethod
+    def _pick_fair_minus_choice(bot_moves: list[str], player_moves: list[str]) -> int:
+        scores = []
+        for bm in bot_moves:
+            s = 0
+            for pm in player_moves:
+                if config.COUNTER_MOVES[pm].lower() == bm:
+                    s += 1
+                elif config.COUNTER_MOVES[bm].lower() == pm:
+                    s -= 1
+            scores.append(s)
+        if scores[0] > scores[1]:
+            return 0
+        if scores[1] > scores[0]:
+            return 1
+        return random.choice([0, 1])
+
+    def _start_minus_phase2(self, rid: int):
+        if rid != self._round_id or self.current_mode != "minus_one":
+            return
+        self._minus_phase = 2
+        self.shifumi_index = 0
+        self._play_step(MINUS_ONE_STEPS, 0)
+        self.countdown_timer.start(650)
+
+    def _resolve_minus_phase2(self, rid: int):
+        if rid != self._round_id or self.current_mode != "minus_one":
+            return
+        self.round_active = False
+        self.btn_shifumi.setEnabled(True)
+
+        valid_moves = [h["label"] for h in self.last_hands if h["label"] in config.CLASS_NAMES]
+        if len(valid_moves) == 0:
+            banner = "ERREUR // Aucune main détectée sur MINUS ONE."
+            self.lbl_arena_banner.setText(banner)
+            self.bot_cam.set_result("error", "", banner)
+            self.sound.play("error")
+            return
+        if len(valid_moves) >= 2:
+            banner = "ERREUR // Retirez une de vos deux mains."
+            self.lbl_arena_banner.setText(banner)
+            self.bot_cam.set_result("error", "", banner)
+            self.sound.play("error")
+            return
+
+        kept_player = valid_moves[0]
+        cheated = kept_player not in self._minus_player_moves
+
+        if self.ai_strategy == "impossible":
+            winning_move = config.COUNTER_MOVES[kept_player].lower()
+            if winning_move in self._minus_bot_moves:
+                bot_idx = self._minus_bot_moves.index(winning_move)
+            else:
+                bot_idx = self._pick_fair_minus_choice(self._minus_bot_moves, [kept_player])
+        else:
+            bot_idx = self._minus_locked_bot_idx
+
+        ai_move = self._minus_bot_moves[bot_idx]
+        bot_name = self.bot_config.name.upper()
+
+        if cheated:
+            self.lbl_psych_info.setText(
+                f"ANOMALIE // Changement de geste détecté ({MOVE_DISPLAY[kept_player]}) entre MI et MINUS ONE."
+            )
+        else:
+            self.lbl_psych_info.setText(
+                f"RÉSULTAT // JOUEUR : {MOVE_DISPLAY[kept_player]}  VS  {bot_name} : {MOVE_DISPLAY[ai_move]}"
+            )
+
+        if kept_player == ai_move:
+            banner = "ÉGALITÉ"
+            self.bot_cam.set_minus_result("draw", self._minus_bot_moves, bot_idx, banner)
+            self.sound.play("draw")
+        elif config.COUNTER_MOVES[kept_player].lower() == ai_move:
+            self.ai_score += 1
+            banner = f"{bot_name} REMPORTE LE MINUS ONE"
+            self.bot_cam.set_minus_result("win", self._minus_bot_moves, bot_idx, banner)
+            self.sound.play("bot_win")
+        else:
+            self.player_score += 1
+            banner = "JOUEUR REMPORTE LE MINUS ONE"
+            self.bot_cam.set_minus_result("lose", self._minus_bot_moves, bot_idx, banner)
             self.sound.play("player_win")
 
         self.lbl_arena_banner.setText(banner)
@@ -633,18 +896,28 @@ class MainWindow(QMainWindow):
     # --- Mise à jour vidéo ---
     def _on_frame_ready(self, res: FrameResult):
         self.last_label = res.label
+        self.last_hands = res.hands
         display_player = MOVE_DISPLAY.get(res.label, res.label)
 
         if self.current_mode == "atelier":
             return
 
-        if self.current_mode == "duel":
+        if self.current_mode in ("duel", "minus_one"):
             pixmap = QPixmap.fromImage(res.qimage).scaled(
                 self.arena_video_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
             )
             self.arena_video_label.setPixmap(pixmap)
-            cut_hint = "  •  ⚠️ Main trop près du bord" if res.cut else ""
-            self.lbl_player_cam_header.setText(f"TA CAMÉRA  •  {display_player}{cut_hint}")
+            cut_hint = "  [HORS CADRE]" if res.cut else ""
+
+            if self.current_mode == "minus_one":
+                if not res.hands:
+                    hands_txt = "0/2 MAINS"
+                else:
+                    parts = [MOVE_DISPLAY.get(h["label"], h["label"]) for h in res.hands]
+                    hands_txt = f"{len(res.hands)}/2 MAINS : " + " + ".join(parts)
+                self.lbl_player_cam_header.setText(f"CAM 01 // JOUEUR  —  {hands_txt}{cut_hint}")
+            else:
+                self.lbl_player_cam_header.setText(f"CAM 01 // JOUEUR  —  {display_player}{cut_hint}")
             return
 
         pixmap = QPixmap.fromImage(res.qimage).scaled(
@@ -658,7 +931,7 @@ class MainWindow(QMainWindow):
             self.lbl_player.setText(display_player)
 
         if self.current_mode == "labo":
-            self.lbl_latency.setText(f"Inf: {res.inf_ms:.1f} ms | Total: {res.total_ms:.1f} ms")
+            self.lbl_latency.setText(f"INF {res.inf_ms:.1f} ms | TOT {res.total_ms:.1f} ms")
             for name, val in res.probs.items():
                 self.prob_bars[name].setValue(int(val))
 
