@@ -66,9 +66,15 @@ class RPSEngine:
     def set_mode(self, mode):
         assert mode in MODES
         self.mode = mode
+        self.reset_state()
+
+    def reset_state(self):
+        """Vide le lissage temporel pour supprimer l'inertie du poing pendant Shi-Fu."""
         self.history.clear()
+        self._box = None
         for h in self._multi_history:
             h.clear()
+        self._multi_boxes = [None, None]
 
     def process(self, frame_bgr):
         """Inférence classique sur 1 main."""
