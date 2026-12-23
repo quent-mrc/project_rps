@@ -16,11 +16,10 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ui.icons import svg_pixmap
-
 MOVE_LABELS = {
-    "rock": "PIERRE",
-    "paper": "FEUILLE",
-    "scissors": "CISEAUX",
+    "rock": "ROCK",
+    "paper": "PAPER",
+    "scissors": "SCISSORS",
 }
 
 BOT_THEMES = {
@@ -32,18 +31,18 @@ BOT_THEMES = {
 }
 
 BOT_ACCESSORIES = [
-    ("radar", "Capteur"),
-    ("minimal", "Épuré"),
-    ("fins", "Ailettes"),
-    ("rig", "Casque"),
-    ("ring", "Anneau"),
+    ("radar", "Sensor"),
+    ("minimal", "Minimal"),
+    ("fins", "Fins"),
+    ("rig", "Headset"),
+    ("ring", "Ring"),
 ]
 
 BOT_EYE_STYLES = [
-    ("matrix", "Matrice"),
-    ("aperture", "Optique"),
-    ("bars", "Ondes"),
-    ("dual", "Double"),
+    ("matrix", "Matrix"),
+    ("aperture", "Optic"),
+    ("bars", "Waves"),
+    ("dual", "Dual"),
 ]
 
 

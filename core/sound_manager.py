@@ -1,104 +1,20 @@
-import asyncio
 import tempfile
-import threading
 import wave
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QLocale, QObject, QUrl, Signal
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect
-
-try:
-    import edge_tts
-except ImportError:
-    edge_tts = None
-
-try:
-    from PySide6.QtTextToSpeech import QTextToSpeech
-except ImportError:
-    QTextToSpeech = None
-
-# Voix neurale française naturelle (alternative féminine : "fr-FR-DeniseNeural")
-NEURAL_VOICE = "fr-FR-HenriNeural"
-
-# (texte prononcé, débit, intonation montante)
-VOICE_CLIPS = {
-    "chi": ("Chi...", "+5%", "-4Hz"),
-    "fou": ("Fou...", "+10%", "+6Hz"),
-    "mi": ("Mi !", "+18%", "+18Hz"),
-    "minus": ("Minus...", "+8%", "-2Hz"),
-    "one": ("One !", "+16%", "+14Hz"),
-}
+from PySide6.QtCore import QObject, QUrl
+from PySide6.QtMultimedia import QSoundEffect
 
 
 class SoundManager(QObject):
-    """Voix neurale naturelle (mise en cache) + SFX percussifs doux."""
-
-    _voices_ready = Signal()
+    """Organic synthesized percussion and chord SFX (zero external audio dependencies)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.enabled = True
         self._effects: dict[str, QSoundEffect] = {}
-        self._voice_players: dict[str, QMediaPlayer] = {}
-        self._voice_outputs: dict[str, QAudioOutput] = {}
-        self._tts = None
-
-        self._voice_dir = Path(__file__).resolve().parent.parent / "assets" / "voice"
-        self._voice_dir.mkdir(parents=True, exist_ok=True)
-        self._voice_paths = {k: self._voice_dir / f"{k}.mp3" for k in VOICE_CLIPS}
-
-        self._voices_ready.connect(self._load_voice_players)
         self._init_sfx()
-        self._init_fallback_tts()
-        self._prepare_neural_voices()
-
-    def _init_fallback_tts(self):
-        if QTextToSpeech is None:
-            return
-        try:
-            self._tts = QTextToSpeech(self)
-            self._tts.setLocale(QLocale(QLocale.French, QLocale.France))
-            self._tts.setRate(0.20)
-            self._tts.setVolume(0.90)
-        except Exception:
-            self._tts = None
-
-    def _prepare_neural_voices(self):
-        missing = [k for k, p in self._voice_paths.items() if not p.exists() or p.stat().st_size == 0]
-        if not missing:
-            self._load_voice_players()
-            return
-        if edge_tts is None:
-            return
-
-        def _worker():
-            async def _generate():
-                for key in missing:
-                    text, rate, pitch = VOICE_CLIPS[key]
-                    comm = edge_tts.Communicate(text, voice=NEURAL_VOICE, rate=rate, pitch=pitch)
-                    await comm.save(str(self._voice_paths[key]))
-
-            try:
-                asyncio.run(_generate())
-                self._voices_ready.emit()
-            except Exception:
-                pass  # Fallback automatique sur QTextToSpeech si hors-ligne
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _load_voice_players(self):
-        for key, path in self._voice_paths.items():
-            if key in self._voice_players:
-                continue
-            if path.exists() and path.stat().st_size > 0:
-                audio_out = QAudioOutput(self)
-                audio_out.setVolume(0.95)
-                player = QMediaPlayer(self)
-                player.setAudioOutput(audio_out)
-                player.setSource(QUrl.fromLocalFile(str(path)))
-                self._voice_outputs[key] = audio_out
-                self._voice_players[key] = player
 
     def _init_sfx(self):
         sfx_dir = Path(tempfile.gettempdir()) / "shifu_ai_sfx_v3"
@@ -124,7 +40,7 @@ class SoundManager(QObject):
             self._write_wav(wav_path, make_audio(), sr)
             effect = QSoundEffect(self)
             effect.setSource(QUrl.fromLocalFile(str(wav_path)))
-            effect.setVolume(0.70)
+            effect.setVolume(0.75)
             self._effects[name] = effect
 
     @staticmethod
@@ -186,19 +102,3 @@ class SoundManager(QObject):
         effect = self._effects.get(name)
         if effect is not None:
             effect.play()
-
-    def play_voice(self, key: str):
-        if not self.enabled:
-            return
-        player = self._voice_players.get(key)
-        if player is not None:
-            for p in self._voice_players.values():
-                p.stop()
-            player.setPosition(0)
-            player.play()
-            return
-
-        # Fallback si hors-ligne ou edge-tts non installé
-        if self._tts is not None and key in VOICE_CLIPS:
-            self._tts.stop()
-            self._tts.say(VOICE_CLIPS[key][0])
