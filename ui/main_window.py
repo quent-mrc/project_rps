@@ -1,6 +1,6 @@
 import random
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -61,11 +61,14 @@ MINUS_ONE_STEPS = [
 
 
 class MainWindow(QMainWindow):
+    ready = Signal()
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("SHIFU-AI")
         self.setMinimumSize(1020, 640)
 
+        self._emitted_ready = False
         self.current_mode = "duel"
         self.last_label = "none"
         self.last_hands: list[dict] = []
@@ -114,7 +117,6 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # Minimalist sidebar
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
         sidebar.setFixedWidth(200)
@@ -762,6 +764,10 @@ class MainWindow(QMainWindow):
 
     # --- Video Update ---
     def _on_frame_ready(self, res: FrameResult):
+        if not self._emitted_ready:
+            self._emitted_ready = True
+            self.ready.emit()
+
         self.last_label = res.label
         self.last_hands = res.hands
 
@@ -795,6 +801,9 @@ class MainWindow(QMainWindow):
         self.lbl_ai_move.setText(MOVE_DISPLAY.get(move, move))
 
     def _on_error(self, message: str):
+        if not self._emitted_ready:
+            self._emitted_ready = True
+            self.ready.emit()
         QMessageBox.critical(self, "Error", message)
 
     def closeEvent(self, event):
